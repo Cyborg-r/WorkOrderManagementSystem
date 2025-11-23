@@ -1,0 +1,28 @@
+﻿@page "/"
+
+@if (!isAuthenticated)
+{
+    <LoginPage OnLogin="HandleLogin" />
+    <Toaster />
+}
+else
+{
+    <Dashboard UserRole="userRole" OnLogout="HandleLogout" />
+    <Toaster />
+}
+
+@code {
+    private bool isAuthenticated = false;
+    private string userRole = "admin";
+
+    private void HandleLogin(string role)
+    {
+        userRole = role;
+        isAuthenticated = true;
+    }
+
+    private void HandleLogout()
+    {
+        isAuthenticated = false;
+    }
+}
