@@ -1,0 +1,213 @@
+@page "/customers"
+@using Microsoft.AspNetCore.Components.Authorization
+@using WorkOrderManagementSystem.Models
+@using WorkOrderManagementSystem.Services
+@inject CustomerService CustomerService
+@inject NavigationManager Navigation
+@attribute [Authorize(Roles = "Admin,Staff")]
+
+<PageTitle>Customers - Work Order Management System</PageTitle>
+
+<h1>Customers</h1>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="input-group" style="max-width: 400px;">
+        <input type="text" class="form-control" placeholder="Search customers..." 
+               value="@searchTerm" 
+               @oninput="@(async (ChangeEventArgs e) => { searchTerm = e.Value?.ToString() ?? ""; await HandleSearch(); })" />
+        <button class="btn btn-outline-secondary" type="button" @onclick="ClearSearch">Clear</button>
+    </div>
+    <button class="btn btn-primary" @onclick="ShowAddModal">Add New Customer</button>
+</div>
+
+@if (customers == null)
+{
+    <div class="text-center">
+        <div class="spinner-border" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+}
+else if (!customers.Any())
+{
+    <div class="alert alert-info">No customers found.</div>
+}
+else
+{
+    <table class="table table-striped table-hover">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Phone</th>
+                <th>Address</th>
+                <th>Created</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var customer in customers)
+            {
+                <tr>
+                    <td>@customer.FirstName @customer.LastName</td>
+                    <td>@customer.Email</td>
+                    <td>@customer.Phone</td>
+                    <td>@customer.Address</td>
+                    <td>@customer.CreatedAt.ToString("MM/dd/yyyy")</td>
+                    <td>
+                        <button class="btn btn-sm btn-primary" @onclick="() => EditCustomer(customer)">Edit</button>
+                        <button class="btn btn-sm btn-danger" @onclick="() => DeleteCustomer(customer.Id)">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (showModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingCustomer?.Id == null ? "Add Customer" : "Edit Customer")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="@currentCustomer" OnValidSubmit="@SaveCustomer" FormName="customerForm">
+                        <DataAnnotationsValidator />
+                        
+                        <div class="mb-3">
+                            <label class="form-label">First Name</label>
+                            <InputText class="form-control" @bind-Value="currentCustomer.FirstName" />
+                            <ValidationMessage For="@(() => currentCustomer.FirstName)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Last Name</label>
+                            <InputText class="form-control" @bind-Value="currentCustomer.LastName" />
+                            <ValidationMessage For="@(() => currentCustomer.LastName)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <InputText class="form-control" @bind-Value="currentCustomer.Email" />
+                            <ValidationMessage For="@(() => currentCustomer.Email)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Phone</label>
+                            <InputText class="form-control" @bind-Value="currentCustomer.Phone" />
+                            <ValidationMessage For="@(() => currentCustomer.Phone)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Address</label>
+                            <InputTextArea class="form-control" @bind-Value="currentCustomer.Address" />
+                            <ValidationMessage For="@(() => currentCustomer.Address)" />
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseModal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Customer>? customers;
+    private Customer currentCustomer = new();
+    private Customer? editingCustomer;
+    private bool showModal = false;
+    private string searchTerm = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCustomers();
+    }
+
+    private async Task LoadCustomers()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            customers = await CustomerService.GetAllCustomersAsync();
+        }
+        else
+        {
+            customers = await CustomerService.SearchCustomersAsync(searchTerm);
+        }
+    }
+
+    private async Task HandleSearch()
+    {
+        await LoadCustomers();
+    }
+
+    private async Task ClearSearch()
+    {
+        searchTerm = string.Empty;
+        await LoadCustomers();
+    }
+
+    private void ShowAddModal()
+    {
+        currentCustomer = new Customer();
+        editingCustomer = null;
+        showModal = true;
+    }
+
+    private void EditCustomer(Customer customer)
+    {
+        currentCustomer = new Customer
+        {
+            Id = customer.Id,
+            FirstName = customer.FirstName,
+            LastName = customer.LastName,
+            Email = customer.Email,
+            Phone = customer.Phone,
+            Address = customer.Address,
+            CreatedAt = customer.CreatedAt,
+            CreatedBy = customer.CreatedBy
+        };
+        editingCustomer = customer;
+        showModal = true;
+    }
+
+    private async Task SaveCustomer()
+    {
+        if (editingCustomer == null)
+        {
+            await CustomerService.CreateCustomerAsync(currentCustomer);
+        }
+        else
+        {
+            await CustomerService.UpdateCustomerAsync(currentCustomer);
+        }
+        
+        CloseModal();
+        await LoadCustomers();
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        currentCustomer = new Customer();
+        editingCustomer = null;
+    }
+
+    private async Task DeleteCustomer(string customerId)
+    {
+        if (await jsRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to delete this customer?"))
+        {
+            await CustomerService.DeleteCustomerAsync(customerId);
+            await LoadCustomers();
+        }
+    }
+
+    [Inject] private IJSRuntime jsRuntime { get; set; } = default!;
+}
+

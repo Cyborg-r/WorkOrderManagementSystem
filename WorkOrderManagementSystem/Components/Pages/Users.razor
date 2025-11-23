@@ -1,0 +1,245 @@
+@page "/users"
+@using Microsoft.AspNetCore.Components.Authorization
+@using WorkOrderManagementSystem.Models
+@using WorkOrderManagementSystem.Services
+@inject AuthService AuthService
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>User Management - Work Order Management System</PageTitle>
+
+<h1>User Management</h1>
+
+<div class="d-flex justify-content-end mb-3">
+    <button class="btn btn-primary" @onclick="ShowAddModal">Add New User</button>
+</div>
+
+@if (users == null)
+{
+    <div class="text-center">
+        <div class="spinner-border" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+}
+else if (!users.Any())
+{
+    <div class="alert alert-info">No users found.</div>
+}
+else
+{
+    <table class="table table-striped table-hover">
+        <thead>
+            <tr>
+                <th>Username</th>
+                <th>Full Name</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var user in users)
+            {
+                <tr>
+                    <td>@user.Username</td>
+                    <td>@user.FullName</td>
+                    <td>@user.Email</td>
+                    <td><span class="badge bg-@GetRoleBadgeColor(user.Role)">@user.Role</span></td>
+                    <td>
+                        @if (user.IsActive)
+                        {
+                            <span class="badge bg-success">Active</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-danger">Inactive</span>
+                        }
+                    </td>
+                    <td>@user.CreatedAt.ToString("MM/dd/yyyy")</td>
+                    <td>
+                        <button class="btn btn-sm btn-primary" @onclick="() => EditUser(user)">Edit</button>
+                        <button class="btn btn-sm btn-danger" @onclick="() => DeleteUser(user.Id)">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (showModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingUser?.Id == null ? "Add User" : "Edit User")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="@currentUser" OnValidSubmit="@SaveUser" FormName="userForm">
+                        <DataAnnotationsValidator />
+                        
+                        <div class="mb-3">
+                            <label class="form-label">Username</label>
+                            <InputText class="form-control" @bind-Value="currentUser.Username" disabled="@(editingUser != null)" />
+                            <ValidationMessage For="@(() => currentUser.Username)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Full Name</label>
+                            <InputText class="form-control" @bind-Value="currentUser.FullName" />
+                            <ValidationMessage For="@(() => currentUser.FullName)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <InputText class="form-control" @bind-Value="currentUser.Email" />
+                            <ValidationMessage For="@(() => currentUser.Email)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Role</label>
+                            <InputSelect class="form-select" @bind-Value="currentUser.Role">
+                                <option value="Admin">Admin</option>
+                                <option value="Technician">Technician</option>
+                                <option value="Staff">Staff</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="form-check">
+                                <InputCheckbox class="form-check-input" @bind-Value="currentUser.IsActive" />
+                                <label class="form-check-label">Active</label>
+                            </div>
+                        </div>
+
+                        @if (editingUser == null)
+                        {
+                            <div class="mb-3">
+                                <label class="form-label">Password</label>
+                                <InputText type="password" class="form-control" @bind-Value="newPassword" />
+                                <ValidationMessage For="@(() => newPassword)" />
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="mb-3">
+                                <label class="form-label">New Password (leave blank to keep current)</label>
+                                <InputText type="password" class="form-control" @bind-Value="newPassword" />
+                            </div>
+                        }
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseModal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<User>? users;
+    private User currentUser = new();
+    private User? editingUser;
+    private bool showModal = false;
+    private string newPassword = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadUsers();
+    }
+
+    private async Task LoadUsers()
+    {
+        users = await AuthService.GetAllUsersAsync();
+    }
+
+    private void ShowAddModal()
+    {
+        currentUser = new User { IsActive = true };
+        editingUser = null;
+        newPassword = string.Empty;
+        showModal = true;
+    }
+
+    private void EditUser(User user)
+    {
+        currentUser = new User
+        {
+            Id = user.Id,
+            Username = user.Username,
+            Email = user.Email,
+            FullName = user.FullName,
+            Role = user.Role,
+            IsActive = user.IsActive,
+            CreatedAt = user.CreatedAt
+        };
+        editingUser = user;
+        newPassword = string.Empty;
+        showModal = true;
+    }
+
+    private async Task SaveUser()
+    {
+        if (editingUser == null)
+        {
+            if (string.IsNullOrWhiteSpace(newPassword))
+            {
+                await jsRuntime.InvokeVoidAsync("alert", "Password is required for new users.");
+                return;
+            }
+            await AuthService.RegisterAsync(currentUser, newPassword);
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(newPassword))
+            {
+                currentUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+            }
+            else
+            {
+                currentUser.PasswordHash = editingUser.PasswordHash;
+            }
+            await AuthService.UpdateUserAsync(currentUser);
+        }
+        
+        CloseModal();
+        await LoadUsers();
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        currentUser = new User();
+        editingUser = null;
+        newPassword = string.Empty;
+    }
+
+    private async Task DeleteUser(string userId)
+    {
+        if (await jsRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to delete this user?"))
+        {
+            await AuthService.DeleteUserAsync(userId);
+            await LoadUsers();
+        }
+    }
+
+    private string GetRoleBadgeColor(string role)
+    {
+        return role switch
+        {
+            "Admin" => "danger",
+            "Technician" => "primary",
+            "Staff" => "info",
+            _ => "secondary"
+        };
+    }
+
+    [Inject] private IJSRuntime jsRuntime { get; set; } = default!;
+}
+

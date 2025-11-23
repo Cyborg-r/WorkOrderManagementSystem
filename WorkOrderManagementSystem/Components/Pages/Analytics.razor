@@ -1,0 +1,193 @@
+@page "/analytics"
+@using Microsoft.AspNetCore.Components.Authorization
+@using WorkOrderManagementSystem.Models.DTOs
+@using WorkOrderManagementSystem.Services
+@inject ReportService ReportService
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Analytics - Work Order Management System</PageTitle>
+
+<h1>Analytics & Reports</h1>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex gap-2">
+        <input type="date" class="form-control" style="width: auto;" 
+               value="@startDate.ToString("yyyy-MM-dd")" 
+               @onchange="@(async (ChangeEventArgs e) => { if (DateTime.TryParse(e.Value?.ToString(), out var date)) { startDate = date; await LoadReports(); } })" />
+        <span class="align-self-center">to</span>
+        <input type="date" class="form-control" style="width: auto;" 
+               value="@endDate.ToString("yyyy-MM-dd")" 
+               @onchange="@(async (ChangeEventArgs e) => { if (DateTime.TryParse(e.Value?.ToString(), out var date)) { endDate = date; await LoadReports(); } })" />
+        <button class="btn btn-outline-secondary" @onclick="ResetDateRange">Reset</button>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5>Technician Performance Report</h5>
+            </div>
+            <div class="card-body">
+                @if (technicianReports == null)
+                {
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                }
+                else if (!technicianReports.Any())
+                {
+                    <div class="alert alert-info">No technician reports found.</div>
+                }
+                else
+                {
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Technician</th>
+                                <th>Total Jobs</th>
+                                <th>Completed Jobs</th>
+                                <th>Total Revenue</th>
+                                <th>Avg. Turnaround (Days)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var report in technicianReports)
+                            {
+                                <tr>
+                                    <td>@report.TechnicianName</td>
+                                    <td>@report.TotalJobs</td>
+                                    <td>@report.CompletedJobs</td>
+                                    <td>$@report.TotalRevenue.ToString("F2")</td>
+                                    <td>@report.AverageTurnaroundTime.ToString("F1")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5>Job Type Report</h5>
+            </div>
+            <div class="card-body">
+                @if (jobTypeReports == null)
+                {
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                }
+                else if (!jobTypeReports.Any())
+                {
+                    <div class="alert alert-info">No job type reports found.</div>
+                }
+                else
+                {
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Device Type</th>
+                                <th>Count</th>
+                                <th>Revenue</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var report in jobTypeReports)
+                            {
+                                <tr>
+                                    <td>@report.DeviceType</td>
+                                    <td>@report.Count</td>
+                                    <td>$@report.TotalRevenue.ToString("F2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5>Revenue Report</h5>
+            </div>
+            <div class="card-body">
+                @if (revenueReports == null)
+                {
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                }
+                else if (!revenueReports.Any())
+                {
+                    <div class="alert alert-info">No revenue reports found.</div>
+                }
+                else
+                {
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Jobs</th>
+                                <th>Revenue</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var report in revenueReports)
+                            {
+                                <tr>
+                                    <td>@report.Date.ToString("MM/dd/yyyy")</td>
+                                    <td>@report.JobCount</td>
+                                    <td>$@report.Revenue.ToString("F2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="mt-3">
+                        <strong>Total Revenue: $@revenueReports.Sum(r => r.Revenue).ToString("F2")</strong>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<ReportDto>? technicianReports;
+    private List<JobTypeReportDto>? jobTypeReports;
+    private List<RevenueReportDto>? revenueReports;
+    private DateTime startDate = DateTime.Now.AddMonths(-1);
+    private DateTime endDate = DateTime.Now;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadReports();
+    }
+
+    private async Task LoadReports()
+    {
+        technicianReports = await ReportService.GetTechnicianReportsAsync(startDate, endDate);
+        jobTypeReports = await ReportService.GetJobTypeReportsAsync(startDate, endDate);
+        revenueReports = await ReportService.GetRevenueReportsAsync(startDate, endDate);
+    }
+
+    private async Task ResetDateRange()
+    {
+        startDate = DateTime.Now.AddMonths(-1);
+        endDate = DateTime.Now;
+        await LoadReports();
+    }
+}
+

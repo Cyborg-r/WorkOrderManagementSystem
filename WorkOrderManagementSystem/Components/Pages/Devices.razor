@@ -1,0 +1,280 @@
+@page "/devices"
+@using Microsoft.AspNetCore.Components.Authorization
+@using WorkOrderManagementSystem.Models
+@using WorkOrderManagementSystem.Services
+@inject DeviceService DeviceService
+@inject CustomerService CustomerService
+@attribute [Authorize(Roles = "Admin,Staff")]
+
+<PageTitle>Devices - Work Order Management System</PageTitle>
+
+<h1>Devices</h1>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="input-group" style="max-width: 400px;">
+        <input type="text" class="form-control" placeholder="Search devices..." 
+               value="@searchTerm" 
+               @oninput="@(async (ChangeEventArgs e) => { searchTerm = e.Value?.ToString() ?? ""; await HandleSearch(); })" />
+        <button class="btn btn-outline-secondary" type="button" @onclick="ClearSearch">Clear</button>
+    </div>
+    <button class="btn btn-primary" @onclick="ShowAddModal">Add New Device</button>
+</div>
+
+@if (devices == null)
+{
+    <div class="text-center">
+        <div class="spinner-border" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+}
+else if (!devices.Any())
+{
+    <div class="alert alert-info">No devices found.</div>
+}
+else
+{
+    <table class="table table-striped table-hover">
+        <thead>
+            <tr>
+                <th>Customer</th>
+                <th>Device Type</th>
+                <th>Brand</th>
+                <th>Model</th>
+                <th>Serial Number</th>
+                <th>Condition</th>
+                <th>Created</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var device in devices)
+            {
+                <tr>
+                    <td>@GetCustomerName(device.CustomerId)</td>
+                    <td>@device.DeviceType</td>
+                    <td>@device.Brand</td>
+                    <td>@device.Model</td>
+                    <td>@device.SerialNumber</td>
+                    <td>@device.Condition</td>
+                    <td>@device.CreatedAt.ToString("MM/dd/yyyy")</td>
+                    <td>
+                        <button class="btn btn-sm btn-primary" @onclick="() => EditDevice(device)">Edit</button>
+                        <button class="btn btn-sm btn-danger" @onclick="() => DeleteDevice(device.Id)">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (showModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingDevice?.Id == null ? "Add Device" : "Edit Device")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="@currentDevice" OnValidSubmit="@SaveDevice" FormName="deviceForm">
+                        <DataAnnotationsValidator />
+                        
+                        <div class="mb-3">
+                            <label class="form-label">Customer</label>
+                            <InputSelect class="form-select" @bind-Value="currentDevice.CustomerId">
+                                <option value="">Select Customer</option>
+                                @foreach (var customer in allCustomers)
+                                {
+                                    <option value="@customer.Id">@customer.FirstName @customer.LastName</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="@(() => currentDevice.CustomerId)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Device Type</label>
+                            <InputSelect class="form-select" @bind-Value="currentDevice.DeviceType">
+                                <option value="">Select Type</option>
+                                <option value="Laptop">Laptop</option>
+                                <option value="Smartphone">Smartphone</option>
+                                <option value="Printer">Printer</option>
+                                <option value="Tablet">Tablet</option>
+                                <option value="Desktop">Desktop</option>
+                                <option value="Other">Other</option>
+                            </InputSelect>
+                            <ValidationMessage For="@(() => currentDevice.DeviceType)" />
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Brand</label>
+                                <InputText class="form-control" @bind-Value="currentDevice.Brand" />
+                                <ValidationMessage For="@(() => currentDevice.Brand)" />
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Model</label>
+                                <InputText class="form-control" @bind-Value="currentDevice.Model" />
+                                <ValidationMessage For="@(() => currentDevice.Model)" />
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Serial Number</label>
+                                <InputText class="form-control" @bind-Value="currentDevice.SerialNumber" />
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Color</label>
+                                <InputText class="form-control" @bind-Value="currentDevice.Color" />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Condition</label>
+                            <InputText class="form-control" @bind-Value="currentDevice.Condition" placeholder="e.g., Good, Fair, Poor" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Notes</label>
+                            <InputTextArea class="form-control" rows="3" @bind-Value="currentDevice.Notes" />
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseModal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Device>? devices;
+    private Device currentDevice = new();
+    private Device? editingDevice;
+    private bool showModal = false;
+    private string searchTerm = string.Empty;
+    private List<Customer> allCustomers = new();
+    private Dictionary<string, string> customerNames = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDevices();
+        await LoadCustomers();
+    }
+
+    private async Task LoadDevices()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            devices = await DeviceService.GetAllDevicesAsync();
+        }
+        else
+        {
+            devices = await DeviceService.SearchDevicesAsync(searchTerm);
+        }
+    }
+
+    private async Task LoadCustomers()
+    {
+        allCustomers = await CustomerService.GetAllCustomersAsync();
+    }
+
+    private async Task HandleSearch()
+    {
+        await LoadDevices();
+    }
+
+    private async Task ClearSearch()
+    {
+        searchTerm = string.Empty;
+        await LoadDevices();
+    }
+
+    private string GetCustomerName(string customerId)
+    {
+        return customerNames.GetValueOrDefault(customerId, "Loading...");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && devices != null)
+        {
+            foreach (var device in devices)
+            {
+                if (!customerNames.ContainsKey(device.CustomerId))
+                {
+                    var customer = await CustomerService.GetCustomerByIdAsync(device.CustomerId);
+                    customerNames[device.CustomerId] = customer != null ? $"{customer.FirstName} {customer.LastName}" : "Unknown";
+                }
+            }
+            StateHasChanged();
+        }
+    }
+
+    private void ShowAddModal()
+    {
+        currentDevice = new Device();
+        editingDevice = null;
+        showModal = true;
+    }
+
+    private void EditDevice(Device device)
+    {
+        currentDevice = new Device
+        {
+            Id = device.Id,
+            CustomerId = device.CustomerId,
+            DeviceType = device.DeviceType,
+            Brand = device.Brand,
+            Model = device.Model,
+            SerialNumber = device.SerialNumber,
+            Color = device.Color,
+            Condition = device.Condition,
+            Notes = device.Notes,
+            CreatedAt = device.CreatedAt
+        };
+        editingDevice = device;
+        showModal = true;
+    }
+
+    private async Task SaveDevice()
+    {
+        if (editingDevice == null)
+        {
+            await DeviceService.CreateDeviceAsync(currentDevice);
+        }
+        else
+        {
+            await DeviceService.UpdateDeviceAsync(currentDevice);
+        }
+        
+        CloseModal();
+        await LoadDevices();
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        currentDevice = new Device();
+        editingDevice = null;
+    }
+
+    private async Task DeleteDevice(string deviceId)
+    {
+        if (await jsRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to delete this device?"))
+        {
+            await DeviceService.DeleteDeviceAsync(deviceId);
+            await LoadDevices();
+        }
+    }
+
+    [Inject] private IJSRuntime jsRuntime { get; set; } = default!;
+}
+

@@ -1,0 +1,412 @@
+@page "/workorders"
+@using Microsoft.AspNetCore.Components.Authorization
+@using WorkOrderManagementSystem.Models
+@using WorkOrderManagementSystem.Services
+@inject WorkOrderService WorkOrderService
+@inject CustomerService CustomerService
+@inject DeviceService DeviceService
+@inject AuthService AuthService
+@attribute [Authorize]
+
+<PageTitle>Work Orders - Work Order Management System</PageTitle>
+
+<h1>Work Orders</h1>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex gap-2">
+        <select class="form-select" style="width: auto;" 
+                value="@statusFilter" 
+                @onchange="@(async (ChangeEventArgs e) => { statusFilter = e.Value?.ToString() ?? ""; await LoadWorkOrders(); })">
+            <option value="">All Status</option>
+            <option value="Pending">Pending</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Completed">Completed</option>
+            <option value="Cancelled">Cancelled</option>
+        </select>
+        <input type="text" class="form-control" placeholder="Search by WO #..." style="max-width: 300px;" 
+               value="@searchTerm" 
+               @oninput="@(async (ChangeEventArgs e) => { searchTerm = e.Value?.ToString() ?? ""; await HandleSearch(); })" />
+    </div>
+    <button class="btn btn-primary" @onclick="ShowAddModal">Create Work Order</button>
+</div>
+
+@if (workOrders == null)
+{
+    <div class="text-center">
+        <div class="spinner-border" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+}
+else if (!workOrders.Any())
+{
+    <div class="alert alert-info">No work orders found.</div>
+}
+else
+{
+    <table class="table table-striped table-hover">
+        <thead>
+            <tr>
+                <th>Work Order #</th>
+                <th>Customer</th>
+                <th>Device</th>
+                <th>Status</th>
+                <th>Technician</th>
+                <th>Total Cost</th>
+                <th>Created</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var order in workOrders)
+            {
+                <tr>
+                    <td>@order.WorkOrderNumber</td>
+                    <td>@GetCustomerName(order.CustomerId)</td>
+                    <td>@GetDeviceInfo(order.DeviceId)</td>
+                    <td><span class="badge bg-@GetStatusBadgeColor(order.Status)">@order.Status</span></td>
+                    <td>@(order.AssignedTechnicianId != null ? GetTechnicianName(order.AssignedTechnicianId) : "Unassigned")</td>
+                    <td>$@order.TotalCost.ToString("F2")</td>
+                    <td>@order.CreatedAt.ToString("MM/dd/yyyy")</td>
+                    <td>
+                        <button class="btn btn-sm btn-primary" @onclick="() => EditWorkOrder(order)">Edit</button>
+                        <button class="btn btn-sm btn-danger" @onclick="() => DeleteWorkOrder(order.Id)">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (showModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingWorkOrder?.Id == null ? "Create Work Order" : "Edit Work Order")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="@currentWorkOrder" OnValidSubmit="@SaveWorkOrder" FormName="workOrderForm">
+                        <DataAnnotationsValidator />
+                        
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Customer</label>
+                                <InputSelect class="form-select" @bind-Value="currentWorkOrder.CustomerId" @bind-Value:after="LoadCustomerDevicesAsync">
+                                    <option value="">Select Customer</option>
+                                    @foreach (var customer in allCustomers)
+                                    {
+                                        <option value="@customer.Id">@customer.FirstName @customer.LastName</option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Device</label>
+                                <InputSelect class="form-select" @bind-Value="currentWorkOrder.DeviceId">
+                                    <option value="">Select Device</option>
+                                    @foreach (var device in customerDevices)
+                                    {
+                                        <option value="@device.Id">@device.Brand @device.Model (@device.DeviceType)</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Status</label>
+                                <InputSelect class="form-select" @bind-Value="currentWorkOrder.Status">
+                                    <option value="Pending">Pending</option>
+                                    <option value="In Progress">In Progress</option>
+                                    <option value="Completed">Completed</option>
+                                    <option value="Cancelled">Cancelled</option>
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Assigned Technician</label>
+                                <InputSelect class="form-select" @bind-Value="currentWorkOrder.AssignedTechnicianId">
+                                    <option value="">Unassigned</option>
+                                    @foreach (var tech in technicians)
+                                    {
+                                        <option value="@tech.Id">@tech.FullName</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Diagnosis</label>
+                            <InputTextArea class="form-control" rows="3" @bind-Value="currentWorkOrder.Diagnosis" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Labor Cost</label>
+                            <InputNumber class="form-control" @bind-Value="currentWorkOrder.LaborCost" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Technician Notes</label>
+                            <InputTextArea class="form-control" rows="3" @bind-Value="currentWorkOrder.TechnicianNotes" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Parts Used</label>
+                            <button type="button" class="btn btn-sm btn-secondary mb-2" @onclick="AddPart">Add Part</button>
+                            @for (int i = 0; i < currentWorkOrder.PartsUsed.Count; i++)
+                            {
+                                var index = i;
+                                <div class="row mb-2">
+                                    <div class="col-md-4">
+                                        <input type="text" class="form-control" placeholder="Part Name" @bind="currentWorkOrder.PartsUsed[index].PartName" />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <input type="number" class="form-control" placeholder="Qty" @bind="currentWorkOrder.PartsUsed[index].Quantity" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <input type="number" step="0.01" class="form-control" placeholder="Unit Price" 
+                                               value="@currentWorkOrder.PartsUsed[index].UnitPrice" 
+                                               @onchange="@((ChangeEventArgs e) => { currentWorkOrder.PartsUsed[index].UnitPrice = decimal.Parse(e.Value?.ToString() ?? "0"); CalculatePartTotal(index); })" />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <div class="input-group">
+                                            <input type="text" class="form-control" readonly value="@currentWorkOrder.PartsUsed[index].TotalPrice.ToString("F2")" />
+                                            <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemovePart(index)">Remove</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Total Cost</label>
+                            <input type="text" class="form-control" readonly value="@currentWorkOrder.TotalCost.ToString("F2")" />
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="CloseModal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<WorkOrder>? workOrders;
+    private WorkOrder currentWorkOrder = new();
+    private WorkOrder? editingWorkOrder;
+    private bool showModal = false;
+    private string statusFilter = string.Empty;
+    private string searchTerm = string.Empty;
+    private List<Customer> allCustomers = new();
+    private List<Device> customerDevices = new();
+    private List<User> technicians = new();
+    private Dictionary<string, string> customerNames = new();
+    private Dictionary<string, string> deviceInfos = new();
+    private Dictionary<string, string> technicianNames = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadWorkOrders();
+        await LoadCustomers();
+        await LoadTechnicians();
+    }
+
+    private async Task LoadWorkOrders()
+    {
+        if (!string.IsNullOrWhiteSpace(statusFilter))
+        {
+            workOrders = await WorkOrderService.GetWorkOrdersByStatusAsync(statusFilter);
+        }
+        else if (!string.IsNullOrWhiteSpace(searchTerm))
+        {
+            workOrders = await WorkOrderService.SearchWorkOrdersAsync(searchTerm);
+        }
+        else
+        {
+            workOrders = await WorkOrderService.GetAllWorkOrdersAsync();
+        }
+    }
+
+    private async Task LoadCustomers()
+    {
+        allCustomers = await CustomerService.GetAllCustomersAsync();
+    }
+
+    private async Task LoadTechnicians()
+    {
+        technicians = (await AuthService.GetAllUsersAsync()).Where(u => u.Role == "Technician" && u.IsActive).ToList();
+    }
+
+    private async Task HandleSearch()
+    {
+        await LoadWorkOrders();
+    }
+
+    private string GetCustomerName(string customerId)
+    {
+        return customerNames.GetValueOrDefault(customerId, "Loading...");
+    }
+
+    private string GetDeviceInfo(string deviceId)
+    {
+        return deviceInfos.GetValueOrDefault(deviceId, "Loading...");
+    }
+
+    private string GetTechnicianName(string technicianId)
+    {
+        return technicianNames.GetValueOrDefault(technicianId, "Loading...");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && workOrders != null)
+        {
+            foreach (var order in workOrders)
+            {
+                if (!customerNames.ContainsKey(order.CustomerId))
+                {
+                    var customer = await CustomerService.GetCustomerByIdAsync(order.CustomerId);
+                    customerNames[order.CustomerId] = customer != null ? $"{customer.FirstName} {customer.LastName}" : "Unknown";
+                }
+                if (!deviceInfos.ContainsKey(order.DeviceId))
+                {
+                    var device = await DeviceService.GetDeviceByIdAsync(order.DeviceId);
+                    deviceInfos[order.DeviceId] = device != null ? $"{device.Brand} {device.Model}" : "Unknown";
+                }
+                if (order.AssignedTechnicianId != null && !technicianNames.ContainsKey(order.AssignedTechnicianId))
+                {
+                    var tech = await AuthService.GetUserByIdAsync(order.AssignedTechnicianId);
+                    technicianNames[order.AssignedTechnicianId] = tech != null ? tech.FullName : "Unknown";
+                }
+            }
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadCustomerDevicesAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(currentWorkOrder.CustomerId))
+        {
+            customerDevices = await DeviceService.GetDevicesByCustomerIdAsync(currentWorkOrder.CustomerId);
+        }
+        else
+        {
+            customerDevices = new();
+        }
+    }
+
+    private void ShowAddModal()
+    {
+        currentWorkOrder = new WorkOrder { PartsUsed = new() };
+        editingWorkOrder = null;
+        customerDevices = new();
+        showModal = true;
+    }
+
+    private void EditWorkOrder(WorkOrder workOrder)
+    {
+        currentWorkOrder = new WorkOrder
+        {
+            Id = workOrder.Id,
+            WorkOrderNumber = workOrder.WorkOrderNumber,
+            CustomerId = workOrder.CustomerId,
+            DeviceId = workOrder.DeviceId,
+            Status = workOrder.Status,
+            Diagnosis = workOrder.Diagnosis,
+            PartsUsed = workOrder.PartsUsed.Select(p => new PartUsed
+            {
+                PartName = p.PartName,
+                Quantity = p.Quantity,
+                UnitPrice = p.UnitPrice,
+                TotalPrice = p.TotalPrice
+            }).ToList(),
+            LaborCost = workOrder.LaborCost,
+            TotalCost = workOrder.TotalCost,
+            AssignedTechnicianId = workOrder.AssignedTechnicianId,
+            TechnicianNotes = workOrder.TechnicianNotes,
+            CreatedAt = workOrder.CreatedAt,
+            CreatedBy = workOrder.CreatedBy
+        };
+        editingWorkOrder = workOrder;
+        _ = LoadCustomerDevicesAsync();
+        showModal = true;
+    }
+
+    private void AddPart()
+    {
+        currentWorkOrder.PartsUsed.Add(new PartUsed { Quantity = 1 });
+    }
+
+    private void RemovePart(int index)
+    {
+        currentWorkOrder.PartsUsed.RemoveAt(index);
+        CalculateTotalCost();
+    }
+
+    private void CalculatePartTotal(int index)
+    {
+        var part = currentWorkOrder.PartsUsed[index];
+        part.TotalPrice = part.Quantity * part.UnitPrice;
+        CalculateTotalCost();
+    }
+
+    private void CalculateTotalCost()
+    {
+        var partsTotal = currentWorkOrder.PartsUsed.Sum(p => p.TotalPrice);
+        currentWorkOrder.TotalCost = currentWorkOrder.LaborCost + partsTotal;
+    }
+
+    private async Task SaveWorkOrder()
+    {
+        if (editingWorkOrder == null)
+        {
+            await WorkOrderService.CreateWorkOrderAsync(currentWorkOrder);
+        }
+        else
+        {
+            await WorkOrderService.UpdateWorkOrderAsync(currentWorkOrder);
+        }
+        
+        CloseModal();
+        await LoadWorkOrders();
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        currentWorkOrder = new WorkOrder { PartsUsed = new() };
+        editingWorkOrder = null;
+        customerDevices = new();
+    }
+
+    private async Task DeleteWorkOrder(string workOrderId)
+    {
+        if (await jsRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to delete this work order?"))
+        {
+            await WorkOrderService.DeleteWorkOrderAsync(workOrderId);
+            await LoadWorkOrders();
+        }
+    }
+
+    private string GetStatusBadgeColor(string status)
+    {
+        return status switch
+        {
+            "Pending" => "warning",
+            "In Progress" => "info",
+            "Completed" => "success",
+            "Cancelled" => "danger",
+            _ => "secondary"
+        };
+    }
+
+    [Inject] private IJSRuntime jsRuntime { get; set; } = default!;
+}
+

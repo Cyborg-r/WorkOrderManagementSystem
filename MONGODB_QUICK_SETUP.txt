@@ -1,0 +1,40 @@
+============================================
+QUICK COPY & PASTE - MongoDB Setup
+============================================
+Copy everything below this line into mongosh
+============================================
+
+use WorkOrderManagement;
+
+db.createCollection("Users");
+db.createCollection("Customers");
+db.createCollection("Devices");
+db.createCollection("WorkOrders");
+db.createCollection("RepairHistory");
+
+db.Users.createIndex({ username: 1 }, { unique: true });
+db.Users.createIndex({ email: 1 }, { unique: true });
+db.Customers.createIndex({ email: 1 });
+db.Devices.createIndex({ customerId: 1 });
+db.WorkOrders.createIndex({ workOrderNumber: 1 }, { unique: true });
+db.WorkOrders.createIndex({ customerId: 1 });
+db.WorkOrders.createIndex({ status: 1 });
+db.RepairHistory.createIndex({ customerId: 1 });
+
+db.Users.insertOne({
+    username: "admin",
+    email: "admin@repairshop.com",
+    passwordHash: "$2a$11$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+    role: "Admin",
+    fullName: "System Administrator",
+    isActive: true,
+    createdAt: new Date()
+});
+
+print("✓ Setup complete! Login: admin / admin123");
+
+============================================
+END OF SCRIPT
+============================================
+
+
